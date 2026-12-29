@@ -1,0 +1,19 @@
+[project]
+name = "identity-verifier"
+version = "0.1.0"
+description = "A GenLayer intelligent contract that links a wallet to the X account or website it controls."
+license = "MIT"
+requires-python = ">=3.12"
+dependencies = []
+
+[dependency-groups]
+dev = ["genlayer-test>=0.30.2", "pytest", "cloudpickle", "pillow", "pycryptodome"]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra -p no:cacheprovider"
+# A nondet block that can't be pickled fails on a real node; make it fail here too.
+filterwarnings = ["error:.*not picklable:RuntimeWarning"]
