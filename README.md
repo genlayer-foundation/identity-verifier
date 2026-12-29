@@ -228,6 +228,11 @@ PRIVATE_KEY=0x... node scripts/verify.ts clarke <contract> x example      # prin
 ## What has been tested
 
 - **Offline:** 97 contract tests and 3 client tests. The contract tests use stand-ins for the web pages.
+- **On both networks, 2026-12-29:** validators read real X posts, DNS and websites, and correctly refused a post without the text, a
+  post by another account, a missing DNS record and a missing file.
+- **A successful link, on both networks:** with a white-label contract that reads a [demo post](tests/fixtures/post-1.json) through
+  `--x-source`.
+- **Not yet:** a successful link from a real X account or domain, and the browser wallet flow in step 2.
 
 ## License
 
