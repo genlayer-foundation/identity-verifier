@@ -45,7 +45,11 @@ class Env:
         return "0x" + bytes(who).hex() if isinstance(who, (bytes, bytearray)) else who.as_hex
 
     def line(self, scope="", who=None):
-        return self.call("statement", self.wallet(who), scope)
+        return self.text("web", scope, who)
+
+    def text(self, kind="x", scope="", who=None):
+        identity = "example" if kind == "x" else "example.com"
+        return self.call("instructions", kind, identity, self.wallet(who), scope)["text"]
 
     def post(self, text, author="Example", asked="example", number="1001"):
         p = text.replace("&", "&amp;").replace("<", "&lt;").replace("\n", "<br>")
@@ -54,20 +58,28 @@ class Env:
 
     def txt(self, *records, domain="example.com", status=0, kind=16):
         body = {"Status": status, "Answer": [{"name": "x.", "type": kind, "data": r} for r in records]}
-        self.web[f"https://dns.google/resolve?name=_genlayer.{domain}&type=TXT"] = (200, json.dumps(body))
+        self.web[f"https://dns.google/resolve?name=_acme-verify.{domain}&type=TXT"] = (200, json.dumps(body))
 
     def file(self, text, status=200, domain="example.com"):
-        self.web[f"https://{domain}/.well-known/genlayer-verify.txt"] = (status, text)
+        self.web[f"https://{domain}/.well-known/acme-verify.txt"] = (status, text)
 
     def state(self, scope=""):
         return [(x["kind"], x["identity"], x["state"]) for x in self.call("links", self.wallet(), scope)]
 
 
 @pytest.fixture
-def env(direct_vm, direct_deploy, direct_alice, direct_bob):
-    direct_vm.check_pickling = True
-    direct_vm.sender = direct_alice
-    return Env(direct_vm, direct_deploy(str(CONTRACT)), direct_alice, direct_bob)
+def deploy(direct_vm, direct_deploy, direct_alice, direct_bob):
+    def build(label="acme-verify", x_text="", x_source=""):
+        direct_vm.check_pickling = True
+        direct_vm.sender = direct_alice
+        return Env(direct_vm, direct_deploy(str(CONTRACT), label, x_text, x_source), direct_alice, direct_bob)
+
+    return build
+
+
+@pytest.fixture
+def env(deploy):
+    return deploy()
 
 
 # ── X
@@ -251,7 +263,9 @@ def test_identities_per_wallet_are_capped(env):
 def test_unknown_kind_and_wallet(env):
     env.refuses("kind must be one of: x, dns, web", "verify", "myspace", "tom", "", "")
     env.refuses("wallet must be", "links", "0x1", "")
-    assert env.call("kinds") == {"x": 14 * DAY, "dns": 30 * DAY, "web": 30 * DAY}
+    config = env.call("config")
+    assert config["kinds"] == {"x": 14 * DAY, "dns": 30 * DAY, "web": 30 * DAY}
+    assert config["label"] == "acme-verify" and config["x_source"].startswith("https://publish.x.com/oembed?")
 
 
 def test_validators_must_see_the_same_result(env):
@@ -260,3 +274,95 @@ def test_validators_must_see_the_same_result(env):
     assert env.vm.run_validator() is True
     env.file("gone")
     assert env.vm.run_validator() is False
+
+
+# ── Settings
+
+
+def test_label_names_every_place(env):
+    assert env.line() == f"acme-verify={env.wallet().lower()}"
+    place = lambda kind, who: env.call("instructions", kind, who, env.wallet(), "")["place"]  # noqa: E731
+    assert place("dns", "Example.com") == "a TXT record at _acme-verify.example.com"
+    assert place("web", "example.com") == "a text file at https://example.com/.well-known/acme-verify.txt"
+    assert place("x", "@Example") == "a public post by @example"
+
+
+@pytest.mark.parametrize(
+    "template",
+    [
+        "I'm launching on @Acme \U0001f680 my wallet is {wallet}",
+        "Me & my wallet: {wallet}",
+        "\uc774 \uc9c0\uac11\uc740 \uc81c \uac83\uc785\ub2c8\ub2e4 {code}",
+        "Launching on Acme!\n\nProof:  {code}",
+    ],
+)
+def test_own_words_on_x(deploy, template):
+    env = deploy(x_text=template)
+    text = env.text()
+    assert "{" not in text
+    env.post(f"gm\n{text}\nmore words")
+    env.refuses("absent", "verify", "x", "example", "1001", "", by=env.bob)
+    env.call("verify", "x", "example", "1001", "")
+    assert env.state() == [("x", "example", "verified")]
+    env.post(f"Not true: {text}")
+    env.call("recheck", "x", "example", env.wallet(), "")
+    assert env.state() == [("x", "example", "revoked")]
+
+
+def test_own_words_on_x_do_not_change_dns_and_web(deploy):
+    env = deploy(x_text="hello {code}")
+    assert env.line() == f"acme-verify={env.wallet().lower()}"
+
+
+def test_code_covers_the_wallet_and_the_scope(deploy):
+    env = deploy(x_text="Launching {code}")
+    codes = {env.text(), env.text(scope=TOKEN), env.text(scope="other"), env.text(who=env.bob)}
+    assert len(codes) == 4 and all(len(c) == len("Launching ") + 20 for c in codes)
+    env.post(env.text())
+    env.refuses("absent", "verify", "x", "example", "1001", TOKEN)
+
+
+def test_scope_needs_a_place_in_the_text(deploy):
+    env = deploy(x_text="Launching {wallet}")
+    env.refuses("no place for a scope", "verify", "x", "example", "1001", TOKEN)
+
+
+@pytest.mark.parametrize(
+    "settings,error",
+    [
+        ({"label": ""}, "label may only"),
+        ({"label": "Acme"}, "label may only"),
+        ({"label": "a.b"}, "label may only"),
+        ({"label": "a/b"}, "label may only"),
+        ({"label": "a" * 41}, "label may only"),
+        ({"x_text": "I love Acme"}, "or anyone could claim the post"),
+        ({"x_text": "{wallet} {name}"}, "may only use"),
+        ({"x_text": "{wallet} on acme.com"}, "can't contain links"),
+        ({"x_text": "{wallet}" + "a" * 180}, "up to 180"),
+        ({"x_source": "http://proxy.test/{post}"}, "x_source must be"),
+        ({"x_source": "https://proxy.test/posts"}, "x_source must be"),
+        ({"x_source": "https://{handle}.test/{post}"}, "x_source must be"),
+    ],
+)
+def test_bad_settings(deploy, direct_vm, settings, error):
+    with direct_vm.expect_revert(error):
+        deploy(**settings)
+
+
+def test_x_through_a_proxy_in_the_x_api_format(deploy):
+    env = deploy(x_source="https://proxy.test/tweets/{post}")
+    url = "https://proxy.test/tweets/1001"
+    user = {"id": "7", "username": "Example"}
+
+    def answer(text, **extra):
+        data = {"id": "1001", "author_id": "7", "text": text} | extra
+        env.web[url] = (200, json.dumps({"data": data, "includes": {"users": [{"id": "8", "username": "other"}, user]}}))
+
+    answer("cut...", note_tweet={"text": f"A long post\n{env.text()} https://t.co/abc"})
+    env.call("verify", "x", "example", "1001", "")
+    assert env.state() == [("x", "example", "verified")]
+    env.refuses("other_owner", "verify", "x", "other", "1001", "")
+    env.web[url] = (200, json.dumps({"errors": [{"type": "https://api.twitter.com/2/problems/not-authorized-for-resource"}]}))
+    env.refuses("unreachable", "verify", "x", "example", "1001", "")
+    env.web[url] = (200, json.dumps({"errors": [{"type": "https://api.twitter.com/2/problems/resource-not-found"}]}))
+    env.refuses("absent", "verify", "x", "example", "1001", "")

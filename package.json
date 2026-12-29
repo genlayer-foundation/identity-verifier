@@ -1,6 +1,6 @@
 {
   "name": "@genlayer-foundation/identity-verifier",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Link a wallet to the X account or website it controls, checked by GenLayer validators.",
   "license": "MIT",
   "repository": "github:genlayer-foundation/identity-verifier",

@@ -4,7 +4,7 @@ export type Client = ReturnType<typeof createClient>;
 type Hex = `0x${string}`;
 type Hash = Parameters<Client["getTransaction"]>[0]["hash"];
 
-/** The checks this version ships with. A contract with more checks accepts more: see kinds() on the contract. */
+/** The checks this version ships with. A contract with more checks accepts more: see config() on the contract. */
 export type Kind = "x" | "dns" | "web" | (string & {});
 
 export interface Link {
@@ -24,16 +24,8 @@ export interface Link {
 /** The scope for one token: the published line then names the token too. */
 export const tokenScope = (chainId: number, token: string) => `eip155:${chainId}:${token.toLowerCase()}`;
 
-/** The exact line an account must publish to accept this wallet. */
-export const statement = (wallet: string, scope = "") => `genlayer-verify=${wallet.toLowerCase()}${scope ? `;${scope}` : ""}`;
-
-/** Where the line goes, in words you can show the user. */
-export function instructions(kind: Kind, identity: string, line: string): string {
-  if (kind === "x") return `Post this from @${identity}, on a line of its own:\n${line}`;
-  if (kind === "dns") return `Add a TXT record at _genlayer.${identity} with this value:\n${line}`;
-  if (kind === "web") return `Put this line in https://${identity}/.well-known/genlayer-verify.txt:\n${line}`;
-  return `Publish this line from ${identity}:\n${line}`;
-}
+/** Opens X with the text already written, for the user to post. */
+export const postLink = (text: string) => `https://x.com/intent/post?text=${encodeURIComponent(text)}`;
 
 const DONE = ["ACCEPTED", "FINALIZED"];
 const DEAD = ["UNDETERMINED", "CANCELED", "LEADER_TIMEOUT", "VALIDATORS_TIMEOUT"];
@@ -52,11 +44,16 @@ export class IdentityVerifier {
     return (await this.read("links", [wallet, scope])) as Link[];
   }
 
+  /** What the account must publish, and where, in words you can show the user. */
+  async instructions(kind: Kind, identity: string, wallet: string, scope = ""): Promise<{ text: string; place: string }> {
+    return (await this.read("instructions", [kind, identity, wallet, scope])) as { text: string; place: string };
+  }
+
   async isVerified(kind: Kind, identity: string, wallet: string, scope = ""): Promise<boolean> {
     return (await this.read("is_verified", [kind, identity, wallet, scope])) as boolean;
   }
 
-  /** Sent by the wallet being linked, after the line is published. `proof` is the post's link for "x", else empty. */
+  /** Sent by the wallet being linked, after the text is published. `proof` is the post's link for "x", else empty. */
   verify(kind: Kind, identity: string, proof = "", scope = ""): Promise<string> {
     return this.write("verify", [kind, identity, proof, scope]);
   }
@@ -73,7 +70,7 @@ export class IdentityVerifier {
 
   /**
    * Wait until validators have decided. `ok: false` means the transaction ran and changed nothing: for verify(), the
-   * line was not found.
+   * text was not found.
    */
   async wait(hash: string, { timeoutMs = 300_000, everyMs = 5_000 } = {}): Promise<{ ok: boolean; status: string }> {
     const end = Date.now() + timeoutMs;
