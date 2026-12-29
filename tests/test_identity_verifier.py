@@ -91,7 +91,6 @@ def test_x_post_links_the_sender(env, proof):
     env.call("verify", "x", "@Example", proof, "")
     (link,) = env.call("links", env.wallet(), "")
     assert link["verified"] and link["identity"] == "example" and link["proof"] == "1001"
-    assert link["valid_until"] == T0 + 14 * DAY
     assert env.call("is_verified", "x", "EXAMPLE", env.wallet(), "")
     assert not env.call("is_verified", "x", "example", env.wallet(env.bob), "")
 
@@ -212,14 +211,14 @@ def test_bad_scopes(env, scope):
 # ── Life of a link
 
 
-def test_expires_by_itself_and_recheck_renews(env):
+def test_a_link_does_not_expire_and_recheck_updates_its_date(env):
     env.post(env.line())
     env.call("verify", "x", "example", "1001", "")
-    env.at(T0 + 14 * DAY)
-    assert env.state() == [("x", "example", "expired")]
+    env.at(T0 + 1000 * DAY)
+    assert env.state() == [("x", "example", "verified")]
     env.call("recheck", "x", "example", env.wallet(), "", by=env.bob)
     (link,) = env.call("links", env.wallet(), "")
-    assert link["verified"] and link["verified_at"] == T0 and link["checked_at"] == T0 + 14 * DAY
+    assert link["verified"] and link["verified_at"] == T0 and link["checked_at"] == T0 + 1000 * DAY
 
 
 @pytest.mark.parametrize("change", ["deleted", "renamed", "edited"])
@@ -232,7 +231,7 @@ def test_recheck_revokes_when_the_proof_is_gone(env, change):
     env.refuses("no such link", "recheck", "x", "example", env.wallet(), "")
 
 
-def test_an_outage_neither_renews_nor_revokes(env):
+def test_an_outage_changes_nothing(env):
     env.file(env.line())
     env.call("verify", "web", "example.com", "", "")
     env.at(T0 + DAY)
@@ -264,7 +263,7 @@ def test_unknown_kind_and_wallet(env):
     env.refuses("kind must be one of: x, dns, web", "verify", "myspace", "tom", "", "")
     env.refuses("wallet must be", "links", "0x1", "")
     config = env.call("config")
-    assert config["kinds"] == {"x": 14 * DAY, "dns": 30 * DAY, "web": 30 * DAY}
+    assert config["kinds"] == ["x", "dns", "web"]
     assert config["label"] == "acme-verify" and config["x_source"].startswith("https://publish.x.com/oembed?")
 
 
@@ -366,3 +365,13 @@ def test_x_through_a_proxy_in_the_x_api_format(deploy):
     env.refuses("unreachable", "verify", "x", "example", "1001", "")
     env.web[url] = (200, json.dumps({"errors": [{"type": "https://api.twitter.com/2/problems/resource-not-found"}]}))
     env.refuses("absent", "verify", "x", "example", "1001", "")
+
+
+def test_many_wallets_share_one_contract(env):
+    """Each wallet links and removes its own accounts, even when two wallets link the same one."""
+    env.file(f"{env.line()}\n{env.line(who=env.bob)}\n")
+    env.call("verify", "web", "example.com", "", "")
+    env.call("verify", "web", "example.com", "", "", by=env.bob)
+    env.call("unlink", "web", "example.com", "")
+    assert not env.call("is_verified", "web", "example.com", env.wallet(), "")
+    assert env.call("is_verified", "web", "example.com", env.wallet(env.bob), "")

@@ -1,6 +1,6 @@
 [project]
 name = "identity-verifier"
-version = "0.2.0"
+version = "0.3.0"
 description = "A GenLayer intelligent contract that links a wallet to the X account or website it controls."
 license = "MIT"
 requires-python = ">=3.12"

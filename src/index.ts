@@ -13,12 +13,11 @@ export interface Link {
   wallet: string;
   scope: string;
   proof: string;
-  state: "verified" | "expired" | "revoked";
+  state: "verified" | "revoked";
   verified: boolean;
   /** Unix seconds. */
   verified_at: number;
   checked_at: number;
-  valid_until: number;
 }
 
 /** The scope for one token: the published line then names the token too. */
@@ -58,7 +57,7 @@ export class IdentityVerifier {
     return this.write("verify", [kind, identity, proof, scope]);
   }
 
-  /** Read the proof again to renew the link, or revoke it if the proof is gone. Any wallet may send this. */
+  /** Optional: read the proof again, and revoke the link if it is gone. Any wallet may send this. */
   recheck(link: Pick<Link, "kind" | "identity" | "wallet" | "scope">): Promise<string> {
     return this.write("recheck", [link.kind, link.identity, link.wallet, link.scope]);
   }

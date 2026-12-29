@@ -24,7 +24,6 @@ from genlayer.storage import DynArray, TreeMap
 from genlayer.storage import allow as allow_storage
 from genlayer.types import u64
 
-DAY = 86400
 MAX_BODY = 65536
 MAX_IDENTITIES = 20  # per wallet and scope
 X_EMBED = "https://publish.x.com/oembed?url=https%3A%2F%2Fx.com%2F{handle}%2Fstatus%2F{post}&omit_script=1&dnt=1"
@@ -53,8 +52,6 @@ class Settings:
 
 class Check:
     """One way to prove control of one kind of account."""
-
-    max_age = 30 * DAY  # a link expires this long after its last passing check
 
     def identity(self, value: str) -> str:
         """The one spelling of this identity, or fail()."""
@@ -93,8 +90,6 @@ def domain_name(value: str) -> str:
 
 class XCheck(Check):
     """A public post by the account. The proof is the post's link or its number."""
-
-    max_age = 14 * DAY  # handles can be renamed and taken by someone else, so look often
 
     def identity(self, value: str) -> str:
         handle = value.strip().removeprefix("@").lower()
@@ -328,7 +323,7 @@ class IdentityVerifier(gl.contract.Contract):
 
     @gl.public.write
     def recheck(self, kind: str, identity: str, wallet: str, scope: str) -> None:
-        """Read the proof again. Anyone may call this. A pass renews the link, a missing proof revokes it, and an
+        """Optional: read the proof again. Anyone may call this. A pass updates checked_at, a missing proof revokes the link, and an
         unreachable source changes nothing."""
         link = self._find(kind, identity, wallet, scope)
         if link is None or link.revoked:
@@ -369,9 +364,8 @@ class IdentityVerifier(gl.contract.Contract):
 
     @gl.public.view
     def config(self) -> dict:
-        """The deployer's settings, and the supported checks with how long each stays valid, in seconds."""
-        kinds = {k: c.max_age for k, c in CHECKS.items()}
-        return {"label": self.label, "x_text": self.x_text, "x_source": self.x_source, "kinds": kinds}
+        """The deployer's settings, and the supported checks."""
+        return {"label": self.label, "x_text": self.x_text, "x_source": self.x_source, "kinds": list(CHECKS)}
 
     def _settings(self) -> Settings:
         return Settings(self.label, self.x_text, self.x_source)
@@ -389,17 +383,14 @@ class IdentityVerifier(gl.contract.Contract):
         return self.all_links.get(key)
 
     def _describe(self, link: Link) -> dict:
-        valid_until = int(link.checked_at) + CHECKS[link.kind].max_age
-        state = "revoked" if link.revoked else "verified" if now() < valid_until else "expired"
         return {
             "kind": link.kind,
             "identity": link.identity,
             "wallet": link.wallet,
             "scope": link.scope,
             "proof": link.proof,
-            "state": state,
-            "verified": state == "verified",
+            "state": "revoked" if link.revoked else "verified",
+            "verified": not link.revoked,
             "verified_at": int(link.verified_at),
             "checked_at": int(link.checked_at),
-            "valid_until": valid_until,
         }
