@@ -232,7 +232,8 @@ PRIVATE_KEY=0x... node scripts/verify.ts clarke <contract> x example      # prin
   post by another account, a missing DNS record and a missing file.
 - **A successful link, on both networks:** with a white-label contract that reads a [demo post](tests/fixtures/post-1.json) through
   `--x-source`.
-- **Not yet:** a successful link from a real X account or domain, and the browser wallet flow in step 2.
+- **A real X account, on both networks:** a white-label contract linked a wallet from a real post, read through X's public embed.
+- **Not yet:** a successful link from a real domain, a recheck after a real post is deleted, and the browser wallet flow in step 2.
 
 ## License
 
